@@ -11,6 +11,7 @@
 #include <chrono>
 #include <unordered_set>
 #include <unordered_map>
+#include <set>
 
 // Job struct with ID and function to execute
 enum class Priority {LOW=0, MEDIUM=5, HIGH=10};
@@ -22,29 +23,26 @@ struct Job {
     Priority priority;
     //ids of jobs that this job depends on
     std::vector<int> dependencies; 
-    int remainingDependencies;
     //gives the status of the job
     JobStatus status;
 
     //default constructor
-    Job() : id(0), function(nullptr), priority(Priority::LOW), remainingDependencies(0), status(JobStatus::PENDING) {}
+    Job() : id(0), function(nullptr), priority(Priority::LOW), status(JobStatus::PENDING) {}
     
     //constructor
     Job(int jobId, std::function<void()> func, Priority p = Priority::LOW, const std::vector<int>& deps = {}) 
-        : id(jobId), function(std::move(func)), priority(p), dependencies(deps), remainingDependencies(deps.size()), 
+        : id(jobId), function(std::move(func)), priority(p), dependencies(deps), 
           status(deps.empty() ? JobStatus::READY : JobStatus::PENDING) {}
     
     //copy constructor
     Job(const Job& other) 
         : id(other.id), function(other.function), priority(other.priority), 
-          dependencies(other.dependencies), remainingDependencies(other.remainingDependencies),
-          status(other.status) {}
+          dependencies(other.dependencies), status(other.status) {}
     
     //move constructor
     Job(Job&& other) noexcept
         : id(other.id), function(std::move(other.function)), priority(other.priority),
-          dependencies(std::move(other.dependencies)), remainingDependencies(other.remainingDependencies),
-          status(other.status) {}
+          dependencies(std::move(other.dependencies)), status(other.status) {}
     
     //copy assignment operator
     Job& operator=(const Job& other) {
@@ -53,7 +51,6 @@ struct Job {
             function = other.function;
             priority = other.priority;
             dependencies = other.dependencies;
-            remainingDependencies = other.remainingDependencies;
             status = other.status;
         }
         return *this;
@@ -66,7 +63,6 @@ struct Job {
             function = std::move(other.function);
             priority = other.priority;
             dependencies = std::move(other.dependencies);
-            remainingDependencies = other.remainingDependencies;
             status = other.status;
         }
         return *this;
@@ -75,8 +71,8 @@ struct Job {
 
 //allows us to compare jobs in priority queue
 struct JobCompare {
-    bool operator() (const Job& a, const Job& b) {
-        return a.priority < b.priority;
+    bool operator() (const Job& a, const Job& b) const {
+        return a.priority > b.priority;  // Higher priority values come first
     }
 };
 
@@ -84,7 +80,7 @@ struct JobCompare {
 class JobQueue {
 private:
     //stores jobs that are ready to be executed
-    std::priority_queue<Job, std::vector<Job>, JobCompare> jobs;
+    std::multiset<Job, JobCompare> jobs;
     //mutex and condition for priority queue
     std::mutex queueMutex;
     std::condition_variable queueCondition;

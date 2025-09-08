@@ -76,18 +76,19 @@ ThreadPool& ThreadPool::withPriority(Priority p) {
 ThreadPool& ThreadPool::dependsOn(int jobId) {
     // Add a single dependency to the current job
     currentJob.dependencies.push_back(jobId);
-    currentJob.remainingDependencies = currentJob.dependencies.size();
     return *this;  // Return reference to enable chaining
 }
 
 ThreadPool& ThreadPool::dependsOn(const std::vector<int>& jobIds) {
     // Add multiple dependencies to the current job
     currentJob.dependencies.insert(currentJob.dependencies.end(), jobIds.begin(), jobIds.end());
-    currentJob.remainingDependencies = currentJob.dependencies.size();
     return *this;  // Return reference to enable chaining
 }
 
 void ThreadPool::execute() {
+    // Set the job status based on dependencies before submitting
+    currentJob.status = currentJob.dependencies.empty() ? JobStatus::READY : JobStatus::PENDING;
+    
     // Submit the current job and reset for next use
     submit(currentJob);
     // Reset currentJob to default state

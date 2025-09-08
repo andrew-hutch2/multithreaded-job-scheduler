@@ -14,7 +14,7 @@ void JobQueue::pushToQueue(const Job& job) {
     //seperate into scopes to prevent deadlocks
     {
         std::lock_guard<std::mutex> lock(queueMutex);
-        jobs.push(job);
+        jobs.insert(job);
         queueCondition.notify_one();
     }
     {
@@ -58,12 +58,12 @@ bool JobQueue::pop(Job& job) {
         return false;
     }
     
-    job = std::move(jobs.top());
-    jobs.pop();
+    auto it = jobs.begin();
+    job = std::move(*it);
+    jobs.erase(it);
 
     //ensures no race condition when checking if the queue is empty
     jobsInExecution++;
-
     return true;
 }
 
@@ -98,13 +98,12 @@ void JobQueue::jobCompleted(const Job& job) {
     {
         std::lock_guard<std::mutex> lock2(pendingMutex);
         for (auto& [id, pendingJob] : pendingJobs) {
-            if (pendingJob.remainingDependencies > 0) {
+            if (!pendingJob.dependencies.empty()) {
                 auto it = std::find(pendingJob.dependencies.begin(), pendingJob.dependencies.end(), job.id);
                 if (it != pendingJob.dependencies.end()) {
-                    pendingJob.remainingDependencies--;
                     pendingJob.dependencies.erase(it);
 
-                    if (pendingJob.remainingDependencies == 0) {
+                    if (pendingJob.dependencies.empty()) {
                         pendingJob.status = JobStatus::READY;
                         readyJobs.push_back(pendingJob);
                     }
@@ -122,39 +121,24 @@ void JobQueue::jobCompleted(const Job& job) {
     for (const auto& readyJob : readyJobs) {
         {
             std::lock_guard<std::mutex> lock(queueMutex);
-            jobs.push(readyJob);
+            jobs.insert(readyJob);
             queueCondition.notify_one();
         }
     }
 }
 
-// Helper method to remove job from priority queue (for cancellation)
+// Helper method to remove job from queue (for cancellation)
 bool JobQueue::removeFromQueue(int jobId) {
     std::lock_guard<std::mutex> lock(queueMutex);
     
-    // Create a temporary vector to hold jobs while we search
-    std::vector<Job> tempJobs;
-    bool found = false;
+    auto it = std::find_if(jobs.begin(), jobs.end(),
+        [jobId](const Job& j) { return j.id == jobId; });
     
-    // Pop all jobs and check each one
-    while (!jobs.empty()) {
-        Job job = jobs.top();
-        jobs.pop();
-        
-        if (job.id == jobId) {
-            found = true;
-            // Don't add this job back (it's cancelled)
-        } else {
-            tempJobs.push_back(job);
-        }
+    if (it != jobs.end()) {
+        jobs.erase(it);
+        return true;
     }
-    
-    // Push all non-cancelled jobs back
-    for (const auto& job : tempJobs) {
-        jobs.push(job);
-    }
-    
-    return found;
+    return false;
 }
 
 // Helper method to recursively cancel all jobs that depend on the given job
